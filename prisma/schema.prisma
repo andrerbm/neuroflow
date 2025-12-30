@@ -1,0 +1,235 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ============================================
+// USUARIOS E AUTENTICACAO
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String
+  crp           String?
+  role          String    @default("PSYCHOLOGIST") // ADMIN, PSYCHOLOGIST, INTERN
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  patients      Patient[]
+  assessments   Assessment[]
+}
+
+// ============================================
+// PACIENTES
+// ============================================
+
+model Patient {
+  id             String     @id @default(cuid())
+  code           String     @unique
+  name           String?
+  birthDate      DateTime
+  gender         String     // MALE, FEMALE, OTHER
+  educationYears Int
+  educationLevel String     // ILLITERATE, ELEMENTARY_INCOMPLETE, etc.
+  handedness     String     @default("RIGHT") // RIGHT, LEFT, AMBIDEXTROUS
+  region         String?
+  notes          String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  userId         String
+  user           User       @relation(fields: [userId], references: [id])
+  assessments    Assessment[]
+
+  @@index([userId])
+}
+
+// ============================================
+// TESTES DISPONIVEIS
+// ============================================
+
+model Test {
+  id              String           @id @default(cuid())
+  code            String           @unique
+  name            String
+  description     String?
+  version         String
+  publisher       String
+  minAge          Int
+  maxAge          Int
+  estimatedTime   Int
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+
+  subtests        Subtest[]
+  assessments     Assessment[]
+  normativeTables NormativeTable[]
+}
+
+model Subtest {
+  id              String           @id @default(cuid())
+  code            String
+  name            String
+  description     String?
+  maxScore        Float?
+  order           Int
+
+  testId          String
+  test            Test             @relation(fields: [testId], references: [id])
+
+  items           TestItem[]
+  normativeTables NormativeTable[]
+
+  @@unique([testId, code])
+}
+
+model TestItem {
+  id         String   @id @default(cuid())
+  code       String
+  content    String
+  isReversed Boolean  @default(false)
+  options    String?  // JSON stored as text
+  order      Int
+
+  subtestId  String
+  subtest    Subtest  @relation(fields: [subtestId], references: [id])
+
+  @@unique([subtestId, code])
+}
+
+// ============================================
+// TABELAS NORMATIVAS
+// ============================================
+
+model NormativeTable {
+  id              String           @id @default(cuid())
+  version         String
+  publicationYear Int
+  sampleSize      Int
+  region          String?
+
+  testId          String
+  test            Test             @relation(fields: [testId], references: [id])
+
+  subtestId       String?
+  subtest         Subtest?         @relation(fields: [subtestId], references: [id])
+
+  entries         NormativeEntry[]
+
+  @@index([testId, subtestId])
+}
+
+model NormativeEntry {
+  id               String          @id @default(cuid())
+  ageMin           Int?
+  ageMax           Int?
+  gender           String?         // MALE, FEMALE, OTHER
+  educationMin     Int?
+  educationMax     Int?
+  rawScore         Float
+  percentile       Float
+  zScore           Float?
+  tScore           Float?
+  classification   String?
+
+  normativeTableId String
+  normativeTable   NormativeTable  @relation(fields: [normativeTableId], references: [id])
+
+  @@index([normativeTableId, ageMin, ageMax, gender])
+}
+
+// ============================================
+// AVALIACOES E RESULTADOS
+// ============================================
+
+model Assessment {
+  id             String     @id @default(cuid())
+  status         String     @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED, SCORED, REPORTED
+  startedAt      DateTime?
+  completedAt    DateTime?
+  notes          String?
+  referralReason String?
+
+  patientId      String
+  patient        Patient    @relation(fields: [patientId], references: [id])
+
+  userId         String
+  user           User       @relation(fields: [userId], references: [id])
+
+  testId         String
+  test           Test       @relation(fields: [testId], references: [id])
+
+  responses      Response[]
+  results        Result[]
+  reports        Report[]
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([patientId, testId])
+  @@index([userId])
+}
+
+model Response {
+  id           String     @id @default(cuid())
+  itemCode     String
+  value        String
+  rawValue     Float?
+  responseTime Int?
+  sequence     Int?
+  metadata     String?    // JSON stored as text
+
+  assessmentId String
+  assessment   Assessment @relation(fields: [assessmentId], references: [id])
+
+  createdAt    DateTime   @default(now())
+
+  @@index([assessmentId, itemCode])
+}
+
+model Result {
+  id              String     @id @default(cuid())
+  subtestCode     String?
+  factorCode      String?
+  facetCode       String?
+  indexCode       String?
+  rawScore        Float
+  percentile      Float?
+  zScore          Float?
+  tScore          Float?
+  scaledScore     Float?
+  classification  String?
+  qualitativeNote String?
+  normativeRef    String?
+
+  assessmentId    String
+  assessment      Assessment @relation(fields: [assessmentId], references: [id])
+
+  createdAt       DateTime   @default(now())
+
+  @@index([assessmentId])
+}
+
+// ============================================
+// RELATORIOS
+// ============================================
+
+model Report {
+  id           String   @id @default(cuid())
+  type         String   // SCORING_SUMMARY, FULL_REPORT, COMPARATIVE, PROGRESS
+  format       String   @default("PDF") // PDF, JSON, HTML
+  content      String?  // JSON stored as text
+  filePath     String?
+  generatedAt  DateTime @default(now())
+
+  assessmentId String
+  assessment   Assessment @relation(fields: [assessmentId], references: [id])
+
+  @@index([assessmentId])
+}
